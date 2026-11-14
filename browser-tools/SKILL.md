@@ -5,7 +5,7 @@ description: Interactive browser automation via Chrome DevTools Protocol. Use wh
 
 # Browser Tools
 
-Chrome DevTools Protocol tools for agent-assisted web automation. These tools connect to Edge running on `:9222` with remote debugging enabled.
+Chrome DevTools Protocol tools for agent-assisted web automation. These tools connect to Edge running on `:9222` with remote debugging enabled.  Thery work in WSL and the sandbox, and can be used to navigate pages, evaluate JavaScript, take screenshots, pick elements, inspect cookies, and extract page content.
 
 ## Setup
 
@@ -17,6 +17,8 @@ npm install
 ```
 
 ## Start Edge
+
+Use this command to launch Edge. It works everywhere, _even in the sandbox_. Do not attempt to install or run Chrome directly. Always use `browser-start.js` to launch Edge with remote debugging enabled.
 
 ```bash
 {baseDir}/browser-start.js              # Fresh profile
