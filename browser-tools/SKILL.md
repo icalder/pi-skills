@@ -32,6 +32,80 @@ private mount namespace, as in the agent sandbox). Overrides: `WIN_USER`,
 `BROWSER_PROFILE_DIR` (skips profile discovery), `EDGE_EXE`, `WSL_CMD_EXE`,
 `WIN_USERS_DIR`, `BROWSER_TOOLS_DEBUG=1`.
 
+## Edge 158 connect wedge — read this before debugging "nothing happens"
+
+On Edge 158, `puppeteer.connect({browserURL})` can **hang forever** (no
+error, no timeout) while the browser itself is perfectly healthy. Symptom:
+a script appears to do nothing for minutes.
+
+Cause: Edge exposes each tab as a non-standard `type:"tab"` wrapper target
+plus the content target (`type:"page"` / `type:"other"`). Puppeteer's
+browser-level session waits for `Target.attachedToTarget` on every
+pre-existing page target; in several states (extra `edge://newtab` internal
+target present, a page whose navigation never committed, asleep tabs) Edge
+never fires that event for the pre-existing page target, so the wait never
+completes. `protocolTimeout` does not apply — no CDP command is in flight.
+
+Diagnostic signature (all four):
+
+1. `curl http://localhost:9222/json/version` answers
+2. raw CDP `Browser.getVersion` answers <100 ms
+3. `puppeteer.connect({browserURL, targetFilter: () => false})` succeeds <200 ms
+4. full `puppeteer.connect()` never resolves
+
+Remedies:
+
+- **Best: bypass.** Use `cdp-page.mjs` (below) — it drives the page target's
+  own WebSocket and is immune to the wedge in every state observed.
+- `node {baseDir}/browser-doctor.js --fix` — closes blank/internal targets
+  (often clears it).
+- `node {baseDir}/browser-doctor.js --restart` — `Browser.close` over CDP +
+  relaunch via `browser-start.js`. Always clears it; the profile and logged-in
+  sessions survive the restart. (No PowerShell/taskkill in the WSL sandbox
+  view — CDP `Browser.close` is the shutdown path.)
+- It can also clear spontaneously when the target tree stabilises (e.g. a
+  page finishes loading with its iframes).
+
+## Direct Page Control (Node) — `cdp-page.mjs`
+
+For Node scripts that drive a page (extraction, testing), import
+`cdp-page.mjs` instead of calling `puppeteer.connect()` — see the wedge
+section above for why.
+
+```js
+import { openPageSession } from "{baseDir}/cdp-page.mjs";
+
+const page = await openPageSession({ urlIncludes: "ebay.co.uk" }); // or {} for any page tab
+await page.navigate("https://example.com", { timeoutMs: 60000 });
+await page.waitForFunction(() => document.querySelector("h1"), { timeoutMs: 15000 });
+const title = await page.evaluate(() => document.title);
+const data = await page.evaluate(async (opts) => {
+  const r = await fetch(opts.path, { credentials: "include" }); // runs in page context
+  return r.json();
+}, { path: "/api/thing" });
+page.onResponse(/\/api\/thing/, (res) => console.log(res.url, res.status));
+page.close();
+```
+
+Everything is hard-timeout-bounded; nothing can hang indefinitely.
+Also exported: `listTargets()`, `browserWsUrl()`, `createPage(url)` (new tab
+via browser-level `Target.createTarget` — safe even while a full puppeteer
+connect is wedged), `closeTarget(id)`, `closeBrowser()`.
+
+## Browser Doctor — `browser-doctor.js`
+
+```bash
+node {baseDir}/browser-doctor.js           # 4-layer health report + verdict
+node {baseDir}/browser-doctor.js --fix     # + close blank/internal targets, re-check
+node {baseDir}/browser-doctor.js --restart # CDP Browser.close + relaunch + wait for ready
+node {baseDir}/browser-doctor.js --cdp-url http://localhost:9222
+```
+
+Layers: CDP HTTP endpoints → browser-level CDP (filtered connect) → full
+puppeteer connect → direct page-WebSocket evaluate. Prints the target list
+(tabs/iframes) and a verdict naming the broken layer and the fix.
+Run it first whenever a browser script appears stuck.
+
 ## Navigate
 
 ```bash
