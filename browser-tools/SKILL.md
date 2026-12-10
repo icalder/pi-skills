@@ -92,6 +92,28 @@ Also exported: `listTargets()`, `browserWsUrl()`, `createPage(url)` (new tab
 via browser-level `Target.createTarget` — safe even while a full puppeteer
 connect is wedged), `closeTarget(id)`, `closeBrowser()`.
 
+### Batching — one process, one evaluate per step
+
+For any multi-step flow (form fills, assertions, screenshots of one flow),
+use this path — not the puppeteer-based scripts. Each puppeteer-based call
+spawns a fresh process plus a `puppeteer.connect()` handshake over the WSL
+boundary (~5s per call); the raw page path answers the same interactions in
+~160ms total, with individual `page.evaluate()` calls at ~1ms.
+
+The pattern that makes it fast:
+
+- One node process per verification, not one process per step or per
+  interaction — `openPageSession()` once, `page.evaluate()` for every
+  step, `page.close()` at the end.
+- One evaluate per step: click → type → wait → assert inside one body.
+  Multiple small `page.evaluate()` calls are still fast individually, but
+  the round trip (Node → CDP → Edge) per call adds up.
+- Pick the tab with `{ urlIncludes: "..." }` — never `pages().at(-1)`,
+  which reads a stale tab and costs a clear-and-reopen.
+- Freshly spawned Node processes pay ~0.2s import+connect overhead — that
+  is the floor for one call, and it is why a whole flow should live in
+  one process.
+
 ## Browser Doctor — `browser-doctor.js`
 
 ```bash
