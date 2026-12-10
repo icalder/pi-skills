@@ -146,8 +146,13 @@ export class PageSession {
   /** Wait for one CDP event. Resolves params, or null on timeout. */
   waitForEvent(method, ms) {
     return new Promise((resolve) => {
-      const off = this.on(method, (params) => { off(); resolve(params); });
-      setTimeout(() => { off(); resolve(null); }, ms);
+      let timer = null;
+      const off = this.on(method, (params) => {
+        off();
+        clearTimeout(timer);
+        resolve(params);
+      });
+      timer = setTimeout(() => { off(); resolve(null); }, ms);
     });
   }
 
@@ -296,9 +301,13 @@ export async function createPage(url = "about:blank") {
   try {
     await withTimeout(new Promise((res, rej) => { ws.on("open", res); ws.on("error", rej); }), 10000, "browser WS open timeout");
     const r = await new Promise((resolve) => {
-      ws.on("message", (d) => { const m = JSON.parse(d.toString()); if (m.id === 1) resolve(m); });
+      let timer = null;
+      ws.on("message", (d) => {
+        const m = JSON.parse(d.toString());
+        if (m.id === 1) { clearTimeout(timer); resolve(m); }
+      });
       ws.send(JSON.stringify({ id: 1, method: "Target.createTarget", params: { url } }));
-      setTimeout(() => resolve({ __timeout: true }), 10000);
+      timer = setTimeout(() => resolve({ __timeout: true }), 10000);
     });
     if (r.error) throw new Error(`Target.createTarget: ${r.error.message}`);
     return r.result?.targetId;
@@ -314,9 +323,13 @@ export async function closeTarget(targetId) {
   try {
     await withTimeout(new Promise((res, rej) => { ws.on("open", res); ws.on("error", rej); }), 10000, "browser WS open timeout");
     const r = await new Promise((resolve) => {
-      ws.on("message", (d) => { const m = JSON.parse(d.toString()); if (m.id === 1) resolve(m); });
+      let timer = null;
+      ws.on("message", (d) => {
+        const m = JSON.parse(d.toString());
+        if (m.id === 1) { clearTimeout(timer); resolve(m); }
+      });
       ws.send(JSON.stringify({ id: 1, method: "Target.closeTarget", params: { targetId } }));
-      setTimeout(() => resolve({ __timeout: true }), 10000);
+      timer = setTimeout(() => resolve({ __timeout: true }), 10000);
     });
     return r.result?.success === true;
   } finally {
